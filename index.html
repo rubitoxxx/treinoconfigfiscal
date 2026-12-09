@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Simulador de Configuração Fiscal</title>
+<meta name="claude:search" content="Simulador interativo para treinar configuração fiscal de ERP e NF-e. A pessoa escolhe um cenário, preenche CRT, CFOP, CST de ICMS e PIS/COFINS e referência de documentos, emite a nota simulada e recebe correção campo a campo com possíveis rejeições da SEFAZ.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2330;--mut:#5d6677;--bd:#d9dde5;--ac:#1f6feb;--ok:#177a3c;--okb:#e3f4ea;--er:#b42318;--erb:#fdeceb;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151b;--card:#1b2029;--tx:#e8ebf1;--mut:#9aa4b5;--bd:#2c3442;--ac:#5b9dff;--ok:#5fd68a;--okb:#14301f;--er:#ff8a80;--erb:#3a1917;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12151b;--card:#1b2029;--tx:#e8ebf1;--mut:#9aa4b5;--bd:#2c3442;--ac:#5b9dff;--ok:#5fd68a;--okb:#14301f;--er:#ff8a80;--erb:#3a1917;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:14px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.tab{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 12px;border-radius:999px;cursor:pointer;font:inherit;font-size:.9rem}
+.tab[aria-pressed="true"]{background:var(--ac);color:#fff;border-color:var(--ac)}
+.brief dt{font-weight:600;font-size:.82rem;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;margin-top:8px}
+.brief dd{margin:2px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+label{display:block;font-weight:600;font-size:.92rem;margin-bottom:4px}
+select{width:100%;padding:9px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit}
+.hint{font-size:.8rem;color:var(--mut);margin-top:4px}
+.f.ok select{border-color:var(--ok)}.f.er select{border-color:var(--er)}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+button.p,button.s{padding:10px 18px;border-radius:8px;font:inherit;font-weight:600;cursor:pointer}
+button.p{background:var(--ac);color:#fff;border:0}
+button.s{background:transparent;color:var(--tx);border:1px solid var(--bd)}
+.fb{border-radius:8px;padding:10px 12px;margin:8px 0;font-size:.92rem}
+.fb.ok{background:var(--okb);color:var(--ok)}.fb.er{background:var(--erb);color:var(--er)}
+.fb b{display:block}
+.fb span{color:var(--tx)}
+.xml{overflow-x:auto;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:12px;font:12.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre}
+.score{font-size:1.1rem;font-weight:700}
+.note{font-size:.82rem;color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+<h1>Simulador de configuração fiscal</h1>
+<p class="sub">Escolha um cenário, configure a nota como no ERP e emita para ver a correção.</p>
+<div class="tabs" id="tabs" role="group" aria-label="Cenários"></div>
+<div class="card"><dl class="brief" id="brief"></dl></div>
+<div class="card">
+  <div class="grid" id="form"></div>
+  <div class="btns">
+    <button class="p" id="emit">Emitir nota (simulação)</button>
+    <button class="s" id="reset">Limpar</button>
+  </div>
+</div>
+<div id="out"></div>
+<p class="note">Material didático: as regras variam por UF, regime e operação. Valide as parametrizações reais com o contador ou o fiscal da empresa.</p>
+</main>
+<script>
+const OPT={
+crt:[["1","1 – Simples Nacional"],["2","2 – Simples (excesso de sublimite)"],["3","3 – Regime Normal (Presumido/Real)"]],
+cfop:[["5102","5102 – Venda de mercadoria adquirida de terceiros (dentro da UF)"],["6102","6102 – Venda de mercadoria adquirida de terceiros (fora da UF)"],["5202","5202 – Devolução de compra para comercialização (dentro da UF)"],["6202","6202 – Devolução de compra para comercialização (fora da UF)"],["5949","5949 – Outra saída não especificada"]],
+icms:[["00","CST 00 – Tributada integralmente"],["20","CST 20 – Com redução de base de cálculo"],["41","CST 41 – Não tributada"],["51","CST 51 – Diferimento"],["60","CST 60 – ICMS cobrado anteriormente por ST"],["102","CSOSN 102 – Simples sem permissão de crédito"],["500","CSOSN 500 – Simples, ICMS cobrado por ST"]],
+pis:[["01","CST 01 – Operação tributável (alíquota básica)"],["04","CST 04 – Monofásica, alíquota zero"],["06","CST 06 – Alíquota zero"],["07","CST 07 – Isenta"],["49","CST 49 – Outras operações de saída"],["99","CST 99 – Outras operações"]],
+ref:[["nenhum","Nenhum documento referenciado"],["um","Um documento referenciado (refNFe)"],["varios","Vários documentos de origens diferentes"]]
+};
+const FIELDS=[["crt","CRT do emitente","Define o regime e qual tabela usar: CST (regime normal) ou CSOSN (Simples)."],["cfop","CFOP da natureza de operação","O primeiro dígito indica a direção: 5 = dentro da UF, 6 = fora da UF."],["icms","Situação tributária do ICMS","CST para regime normal, CSOSN para Simples Nacional."],["pis","CST de PIS/COFINS","Depende do regime e do tipo de produto."],["ref","Documentos referenciados","Devolução exige referenciar a NF de origem."]];
+const SC=[
+{n:"Venda dentro do estado",b:{"Emitente":"Distribuidora em Paraná, Lucro Presumido","Destinatário":"Produtor rural contribuinte, também no Paraná","Operação":"Venda de fertilizante adquirido de terceiros, tributado normalmente","Objetivo":"Configurar a nota de venda"},
+ a:{crt:"3",cfop:"5102",icms:"00",pis:"01",ref:"nenhum"},
+ w:{crt:"Lucro Presumido usa CRT 3, e por isso o ICMS é informado em CST, não CSOSN.",cfop:"Venda de mercadoria de terceiros dentro da mesma UF é 5102.",icms:"Tributada normalmente em regime normal é CST 00.",pis:"Regime cumulativo/não cumulativo tributável usa CST 01 na saída.",ref:"Venda comum não referencia outro documento."},
+ r:{cfop:"Rejeição 327: CFOP de operação interna incompatível com a UF do destinatário.",icms:"Rejeição 390/391: CST/CSOSN incompatível com o CRT do emitente.",crt:"Rejeição 391: CSOSN informado para emitente fora do Simples."}},
+{n:"Venda interestadual no Simples",b:{"Emitente":"Comércio no Paraná, Simples Nacional","Destinatário":"Empresa contribuinte em São Paulo","Operação":"Venda de mercadoria adquirida de terceiros, sem ST","Objetivo":"Configurar a nota de venda"},
+ a:{crt:"1",cfop:"6102",icms:"102",pis:"49",ref:"nenhum"},
+ w:{crt:"Simples Nacional é CRT 1.",cfop:"Destino em outra UF começa com 6: 6102.",icms:"No Simples usa-se CSOSN, e 102 é a venda sem permissão de crédito.",pis:"No Simples, PIS/COFINS na saída costuma usar CST 49 (outras operações de saída).",ref:"Venda comum não referencia outro documento."},
+ r:{icms:"Rejeição 391: CST informado para emitente do Simples, que exige CSOSN.",cfop:"Rejeição 327: CFOP incompatível com a UF do destinatário.",crt:"Rejeição 391: CRT incompatível com a tabela de situação tributária usada."}},
+{n:"Devolução a produtor rural",b:{"Emitente":"Cooperativa/empresa no Paraná, Regime Normal","Destinatário":"Produtor rural no Paraná (pessoa física)","Operação":"Devolução de mercadoria comprada do produtor, com uma NF de origem","Objetivo":"Configurar a nota de devolução"},
+ a:{crt:"3",cfop:"5202",icms:"41",pis:"07",ref:"um"},
+ w:{crt:"Regime Normal usa CRT 3.",cfop:"Devolução de compra para comercialização dentro da UF é 5202.",icms:"Como regra didática, a devolução espelha a entrada: operação com produtor pessoa física costuma ser não tributada (CST 41). Confirme com o fiscal.",pis:"Didaticamente, operação isenta/não tributada usa CST 07; confirme o enquadramento real.",ref:"Devolução precisa referenciar a NF de origem (refNFe)."},
+ r:{ref:"Rejeição 1130: mais de um documento fiscal referenciado quando as origens são diferentes. Emita uma nota por origem. Sem referência, a devolução também é rejeitada.",cfop:"Rejeição 327/1010: CFOP incompatível com a operação ou a UF.",icms:"Crítica 545 ou divergência de valores: tributar a devolução quando a origem não foi tributada."}}
+];
+let cur=0,sel={},done=false;
+const $=id=>document.getElementById(id);
+function tabs(){$("tabs").innerHTML=SC.map((s,i)=>`<button class="tab" aria-pressed="${i===cur}" data-i="${i}">${i+1}. ${s.n}</button>`).join("");
+ $("tabs").querySelectorAll(".tab").forEach(b=>b.onclick=()=>{cur=+b.dataset.i;sel={};done=false;render()})}
+function render(){tabs();const s=SC[cur];
+ $("brief").innerHTML=Object.entries(s.b).map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join("");
+ $("form").innerHTML=FIELDS.map(([k,l,h])=>`<div class="f" id="f-${k}"><label for="s-${k}">${l}</label><select id="s-${k}"><option value="">Selecione…</option>${OPT[k].map(([v,t])=>`<option value="${v}">${t}</option>`).join("")}</select><div class="hint">${h}</div></div>`).join("");
+ $("out").innerHTML="";}
+function emit(){const s=SC[cur];let ok=0,html="",bad=[];
+ FIELDS.forEach(([k,l])=>{const v=$("s-"+k).value,f=$("f-"+k);const good=v===s.a[k];
+  f.className="f "+(good?"ok":"er");
+  if(good){ok++;html+=`<div class="fb ok"><b>✓ ${l}</b><span>${s.w[k]}</span></div>`}
+  else{bad.push(k);html+=`<div class="fb er"><b>✗ ${l}${v?"":" (não preenchido)"}</b><span>Esperado: ${labelOf(k,s.a[k])}. ${s.w[k]}</span></div>`}});
+ const rej=bad.map(k=>s.r[k]).filter(Boolean);
+ const st=bad.length?`<div class="fb er"><b>NF-e rejeitada pela SEFAZ (simulação)</b>${[...new Set(rej)].map(r=>`<span>• ${r}</span><br>`).join("")||"<span>Dados inconsistentes.</span>"}</div>`:`<div class="fb ok"><b>NF-e autorizada (simulação)</b><span>Todos os parâmetros estão consistentes. Cenário concluído.</span></div>`;
+ const xml=`&lt;ide&gt;&lt;CFOP&gt;${$("s-cfop").value||"?"}&lt;/CFOP&gt;&lt;/ide&gt;\n&lt;emit&gt;&lt;CRT&gt;${$("s-crt").value||"?"}&lt;/CRT&gt;&lt;/emit&gt;\n&lt;imposto&gt;\n  &lt;ICMS&gt;&lt;${$("s-icms").value.length===3?"CSOSN":"CST"}&gt;${$("s-icms").value||"?"}&lt;/${$("s-icms").value.length===3?"CSOSN":"CST"}&gt;&lt;/ICMS&gt;\n  &lt;PIS&gt;&lt;CST&gt;${$("s-pis").value||"?"}&lt;/CST&gt;&lt;/PIS&gt;\n&lt;/imposto&gt;\n${$("s-ref").value==="um"?"&lt;NFref&gt;&lt;refNFe&gt;…chave da NF de origem…&lt;/refNFe&gt;&lt;/NFref&gt;":$("s-ref").value==="varios"?"&lt;!-- várias NFref de origens diferentes --&gt;":"&lt;!-- sem NFref --&gt;"}`;
+ $("out").innerHTML=`<div class="card"><div class="score">Acertos: ${ok}/${FIELDS.length}</div>${st}${html}<h3>XML gerado</h3><div class="xml">${xml}</div></div>`;
+ $("out").scrollIntoView({behavior:"smooth"});}
+function labelOf(k,v){const o=OPT[k].find(x=>x[0]===v);return o?o[1]:v}
+$("emit").onclick=emit;$("reset").onclick=()=>render();
+render();
+</script>
+</body>
+</html>
